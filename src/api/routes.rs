@@ -337,6 +337,13 @@ pub async fn fleet_add_rig(
         None => return (StatusCode::BAD_REQUEST, Json(json!({"status": "error", "message": "fleet not enabled"}))),
     };
 
+    if payload.name.trim().is_empty() || (!payload.url.starts_with("http://") && !payload.url.starts_with("https://")) {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"status": "error", "message": "rig name and valid http(s):// URL are required"})),
+        );
+    }
+
     let mut ctrl = fleet.controller.lock().await;
     if ctrl.has_rig(&payload.name) {
         return (StatusCode::CONFLICT, Json(json!({"status": "error", "message": "rig already exists"})));
@@ -645,7 +652,10 @@ pub async fn profiles_save(
 
     let path = &state.config.config_path;
     let existing = tokio::fs::read_to_string(path).await.unwrap_or_default();
-    if existing.contains(&format!("[profiles.{name}]")) {
+    let already_exists = toml::from_str::<crate::config::Config>(&existing)
+        .map(|c| c.profiles.contains_key(name))
+        .unwrap_or(false);
+    if already_exists {
         return (
             StatusCode::CONFLICT,
             Json(json!({"status": "error", "message": format!("profile '{name}' already exists in {}", path.display())})),

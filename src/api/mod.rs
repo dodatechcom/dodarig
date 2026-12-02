@@ -100,21 +100,21 @@ pub async fn serve(
         .route("/ws", get(ws::ws_handler))
         .route("/theme-custom.css", get(theme_css))
         .route("/theme-custom.html", get(theme_html))
-        // Fleet management endpoints
+        // Read-only fleet endpoints
         .route("/api/fleet/rigs", get(routes::fleet_rigs))
-        .route("/api/fleet/rigs", post(routes::fleet_add_rig))
-        .route("/api/fleet/rigs/{name}", delete(routes::fleet_remove_rig))
-        .route("/api/fleet/rigs/{name}/restart", post(routes::fleet_restart_rig))
-        .route("/api/fleet/rigs/{name}/stop", post(routes::fleet_stop_rig))
-        .route("/api/fleet/rigs/{name}/config", put(routes::fleet_update_rig_config))
-        .route("/api/fleet/alerts", get(routes::fleet_alerts))
-        .route("/api/fleet/webhook", post(routes::fleet_test_webhook));
+        .route("/api/fleet/alerts", get(routes::fleet_alerts));
 
     let admin_routes = Router::new()
         .route("/api/config", get(routes::config))
         .route("/api/config", put(routes::update_config))
         .route("/api/profiles", post(routes::profiles_save))
         .route("/api/profiles/activate", post(routes::profiles_activate))
+        .route("/api/fleet/rigs", post(routes::fleet_add_rig))
+        .route("/api/fleet/rigs/{name}", delete(routes::fleet_remove_rig))
+        .route("/api/fleet/rigs/{name}/restart", post(routes::fleet_restart_rig))
+        .route("/api/fleet/rigs/{name}/stop", post(routes::fleet_stop_rig))
+        .route("/api/fleet/rigs/{name}/config", put(routes::fleet_update_rig_config))
+        .route("/api/fleet/webhook", post(routes::fleet_test_webhook))
         .route("/api/restart", post(routes::restart))
         .route("/api/stop", post(routes::stop));
 

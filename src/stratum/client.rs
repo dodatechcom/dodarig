@@ -27,6 +27,7 @@ pub struct StratumClient {
     algo: Arc<AlgoRuntime>,
     pending_submits: HashSet<u64>,
     next_submit_id: u64,
+    last_seed_hash: Option<[u8; 32]>,
 }
 
 impl StratumClient {
@@ -49,6 +50,7 @@ impl StratumClient {
             algo,
             pending_submits: HashSet::new(),
             next_submit_id: 10,
+            last_seed_hash: None,
         }
     }
 
@@ -160,6 +162,19 @@ impl StratumClient {
         reader.read_line(&mut line).await
             .map_err(|e| super::super::error::Error::Stratum(format!("read: {e}")))?;
         tracing::debug!("authorize response: {line}");
+        if let Ok(auth_resp) = serde_json::from_str::<JsonRpcResponse>(&line) {
+            if let Some(err) = auth_resp.error {
+                return Err(super::super::error::Error::Stratum(
+                    format!("pool rejected authorization: {} (code {})", err.message, err.code)
+                ));
+            }
+            if auth_resp.result == Some(serde_json::Value::Bool(false)) {
+                return Err(super::super::error::Error::Stratum(
+                    "pool rejected authorization (check wallet address/worker)".into()
+                ));
+            }
+        }
+        line.clear();
 
         if self.dev_fee.is_dev_job() {
             tracing::info!("authorized on dev pool (dev fee round {})", self.dev_fee.job_counter());
@@ -294,12 +309,15 @@ impl StratumClient {
         let notify = MiningNotify::from_params(params)?;
         let blob = self.build_blob(&notify)?;
 
-        // Update seed_hash for algorithms that use it (RandomX).
+        // Update seed_hash only when it actually changes to avoid rebuilding the 2GB RandomX dataset on every job.
         let seed_hash = hex_to_bytes(&notify.prev_hash)?;
-        if self.algo.kind() == crate::algo::AlgorithmKind::RandomX {
-            // RandomX uses prev_hash as the seed for its cache/dataset.
+        if self.algo.kind() == crate::algo::AlgorithmKind::RandomX
+            && self.last_seed_hash != Some(seed_hash)
+        {
             if let Err(e) = self.algo.update_seed(seed_hash) {
                 tracing::warn!("seed update failed: {e}");
+            } else {
+                self.last_seed_hash = Some(seed_hash);
             }
         }
 

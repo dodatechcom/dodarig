@@ -550,7 +550,7 @@ async function loadProfiles() {
           <div style="font-size:12px; color:var(--text-muted);">Wallet: ${escHtml(p.user)}</div>
         </div>
         <div style="display:flex; gap:8px; align-items:center;">
-          <button class="theme-btn" onclick="activateProfile('${escHtml(p.name)}')" style="padding:6px 12px; font-weight:600;">Mine Now</button>
+          <button class="theme-btn" data-profile="${escHtml(p.name)}" onclick="activateProfile(this.dataset.profile)" style="padding:6px 12px; font-weight:600;">Mine Now</button>
           <code style="font-size:12px; background:var(--surface2); padding:6px 10px; border-radius:6px;">dodarig --profile ${escHtml(p.name)} --gui</code>
         </div>
       </div>

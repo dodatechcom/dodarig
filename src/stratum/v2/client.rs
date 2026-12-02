@@ -513,6 +513,7 @@ impl StratumV2Client {
                 tracing::info!("group channel: id={}", grp.group_channel_id);
             }
             (1, MESSAGE_TYPE_SUBMIT_SHARES_SUCCESS) => {
+                self.stats.shares_accepted.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 tracing::info!("share accepted (SV2)");
             }
             _ => tracing::debug!("unhandled SV2 msg: ext={} type={}", ext_type, msg_type),

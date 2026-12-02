@@ -101,6 +101,10 @@ impl Session {
     }
 
     async fn send_job(&mut self, job: &Job) -> Result<(), std::io::Error> {
+        if job.blob.len() < 44 {
+            tracing::warn!("session {}: skipping job '{}' with short blob ({} bytes)", self.id, job.id, job.blob.len());
+            return Ok(());
+        }
         let notify = serde_json::json!({
             "id": null,
             "method": "mining.notify",

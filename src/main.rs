@@ -343,23 +343,33 @@ fn run_setup_wizard() -> Result<(), anyhow::Error> {
         ("monero", "stratum+ssl://pool.supportxmr.com:443")
     };
 
-    let profile = prompt_line("Profile name", default_profile)?;
+    let profile = loop {
+        let p = prompt_line("Profile name", default_profile)?;
+        if !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+            break p;
+        }
+        println!("Invalid profile name — use only letters, numbers, '-' or '_'.");
+    };
     let url = prompt_line("Pool URL", default_url)?;
     let user = prompt_line("Your Wallet Address", "YOUR_WALLET_ADDRESS")?;
     let pass = prompt_line("Worker Name", "rig1")?;
-    let threads = prompt_line("CPU Threads (0 = auto-detect)", "0")?;
+    let threads_str = prompt_line("CPU Threads (0 = auto-detect)", "0")?;
+    let threads: usize = threads_str.parse().unwrap_or(0);
     let gui_ans = prompt_line("Enable Web GUI by default? (yes/no)", "yes")?;
     let api_enabled = gui_ans.eq_ignore_ascii_case("yes") || gui_ans.eq_ignore_ascii_case("y");
     let use_tls = url.starts_with("stratum+ssl://") || url.starts_with("tls://");
 
     let new_block = format!(
-        "[profiles.{profile}]\nurl = \"{url}\"\nuser = \"{user}\"\npass = \"{pass}\"\ntls = {use_tls}\nkeepalive = true\nalgorithm = \"randomx\"\n"
+        "[profiles.{profile}]\nurl = {url:?}\nuser = {user:?}\npass = {pass:?}\ntls = {use_tls}\nkeepalive = true\nalgorithm = \"randomx\"\n"
     );
 
     let config_path = std::path::Path::new("config.toml");
     if config_path.exists() {
         let mut existing = std::fs::read_to_string(config_path)?;
-        if existing.contains(&format!("[profiles.{profile}]")) {
+        let already_exists = toml::from_str::<config::Config>(&existing)
+            .map(|c| c.profiles.contains_key(&profile))
+            .unwrap_or(false);
+        if already_exists {
             println!("\nProfile '{profile}' already exists in config.toml. Please edit config.toml directly or choose another profile name.");
             return Ok(());
         }
