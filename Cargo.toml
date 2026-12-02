@@ -1,0 +1,40 @@
+[package]
+name = "dodarig"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+tokio = { version = "1", features = ["full"] }
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+randomx-rs = "1.4"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+anyhow = "1"
+thiserror = "2"
+hex = "0.4"
+parking_lot = "0.12"
+sha2 = "0.10"
+libc = "0.2"
+axum = { version = "0.8", features = ["ws"] }
+tower = "0.4"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+libloading = "0.8"
+tokio-rustls = "0.26"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+webpki-roots = "1.0"
+rustls-pki-types = "1"
+sysinfo = "0.40"
+nvml-wrapper = "0.13"
+
+# Stratum V2
+codec_sv2 = { version = "5.0", features = ["noise_sv2"] }
+noise_sv2 = "1.4"
+binary_sv2 = "5.0"
+common_messages_sv2 = "7.2"
+mining_sv2 = "10.0"
+const_sv2 = "4.0"
+buffer_sv2 = "3.0"
+framing_sv2 = "6.0"

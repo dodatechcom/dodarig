@@ -1,0 +1,46 @@
+# DodaRig Configuration Example
+# Ready-to-test sample config with a valid Monero pool & sample wallet address.
+# Replace the `user` address below with your own wallet, or run:
+#   dodarig --setup
+
+default_profile = "monero"
+
+# Switch profiles anytime with: dodarig --profile monero --gui
+[profiles.monero]
+url = "stratum+ssl://pool.supportxmr.com:443"
+user = "475YBFRKeVLfPJxut9t1KihUEuh5bSNsMKeQgHp5SXiRNKFbNAXSSSK63kvue13vhTEnjT3egWAeSFdjU4NJdCmcEskfi4c"
+pass = "dodarig-test"
+tls = true
+keepalive = true
+algorithm = "randomx"
+
+# Example second profile (uncomment and enter your wallet to use)
+# [profiles.zephyr]
+# url = "stratum+tcp://de.zephyr.herominers.com:1123"
+# user = "YOUR_ZEPHYR_WALLET_ADDRESS"
+# pass = "rig1"
+# tls = false
+# keepalive = true
+# algorithm = "randomx"
+
+[cpu]
+threads = 0          # 0 = auto-detect
+affinity = []        # empty = no pinning
+max_threads_hint = 100
+yield = true
+
+[randomx]
+mode = "fast"        # "fast" (2 GB RAM) or "light" (256 MB RAM)
+huge_pages = true
+wrmsr = 0            # 0 = disabled, 6 = recommended for Intel, 0xFFFF = all
+cache_qos = false
+numa = true
+
+[api]
+enabled = false      # or pass --gui on the command line
+address = "127.0.0.1"
+port = 8080
+access_token = ""    # empty = no auth required
+
+[dashboard]
+theme_dir = ""       # optional, directory for custom CSS/HTML themes
