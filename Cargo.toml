@@ -28,6 +28,7 @@ webpki-roots = "1.0"
 rustls-pki-types = "1"
 sysinfo = "0.40"
 nvml-wrapper = "0.13"
+blake3 = "1"
 
 # Stratum V2
 codec_sv2 = { version = "5.0", features = ["noise_sv2"] }

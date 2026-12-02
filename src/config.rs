@@ -33,6 +33,9 @@ pub struct Cli {
     #[arg(long)]
     pub randomx_mode: Option<String>,
 
+    #[arg(short = 'a', long)]
+    pub algorithm: Option<String>,
+
     #[arg(long)]
     pub bench: bool,
 
@@ -298,6 +301,8 @@ pub struct Config {
     pub active_profile: Option<String>,
     #[serde(skip)]
     pub config_path: PathBuf,
+    #[serde(default = "default_algorithm")]
+    pub algorithm: String,
     #[serde(default)]
     pub cpu: CpuConfig,
     #[serde(default)]
@@ -343,6 +348,7 @@ impl Config {
                 profiles: HashMap::new(),
                 active_profile: None,
                 config_path: PathBuf::from("config.toml"),
+            algorithm: default_algorithm(),
                 cpu: CpuConfig::default(),
                 randomx: RandomXConfig::default(),
                 api: ApiConfig::default(),
@@ -407,6 +413,12 @@ impl Config {
         }
         if let Some(ref mode) = cli.randomx_mode {
             config.randomx.mode = mode.clone();
+        }
+        if let Some(ref algo) = cli.algorithm {
+            config.algorithm = algo.clone();
+            if let Some(ref mut pool) = config.pool {
+                pool.algorithm = algo.clone();
+            }
         }
         if let Some(enabled) = cli.api_enabled {
             config.api.enabled = enabled;
@@ -706,6 +718,7 @@ url = "http://10.0.0.1:8080"
             profiles: HashMap::new(),
             active_profile: None,
             config_path: PathBuf::from("config.toml"),
+            algorithm: default_algorithm(),
             cpu: CpuConfig::default(),
             randomx: RandomXConfig::default(),
             api: ApiConfig::default(),

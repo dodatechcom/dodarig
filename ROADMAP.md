@@ -13,6 +13,7 @@ This document tracks **all supported and planned algorithms and features** for *
   - `fast` (~2 GB RAM) and `light` (~256 MB RAM) modes
 
 ### Planned CPU Algorithms (High Priority)
+- [x] **Blake3** (CPU & SIMD-accelerated BLAKE3 PoW) — *`src/algo/blake3.rs`*
 - [ ] **GhostRider** (Raptoreum `RTM` & CPU altcoins) — *slot ready in `src/algo/ghostrider.rs`*
 - [ ] **CryptoNight** (v0, v7, v8, RTO, Heavy) — *slot ready in `src/algo/cryptonight.rs`*
 - [ ] **VerusHash 2.2** (VerusCoin `VRSC`)

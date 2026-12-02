@@ -17,14 +17,32 @@ pub async fn run(config: Arc<Config>, stats: Arc<Stats>, gpu_mgr: Arc<Mutex<GpuM
     let thread_count = config.effective_threads();
     tracing::info!("starting miner with {thread_count} threads");
 
+    let algo_name = config
+        .pool
+        .as_ref()
+        .map(|p| p.algorithm.as_str())
+        .unwrap_or(config.algorithm.as_str());
+    let algo_kind = AlgorithmKind::from_str(algo_name)
+        .ok_or_else(|| anyhow::anyhow!("unknown algorithm '{algo_name}'"))?;
+
     let seed = [0u8; 32];
     let huge_pages = config.randomx.huge_pages;
     let is_light = config.randomx.mode == "light";
 
-    let algo: Arc<AlgoRuntime> = if is_light {
-        AlgoRuntime::new(AlgorithmKind::RandomX, Box::new(RandomX::new_light(&seed)?))
-    } else {
-        AlgoRuntime::new(AlgorithmKind::RandomX, Box::new(RandomX::new(&seed, huge_pages)?))
+    let algo: Arc<AlgoRuntime> = match algo_kind {
+        AlgorithmKind::RandomX => {
+            if is_light {
+                AlgoRuntime::new(AlgorithmKind::RandomX, Box::new(RandomX::new_light(&seed)?))
+            } else {
+                AlgoRuntime::new(AlgorithmKind::RandomX, Box::new(RandomX::new(&seed, huge_pages)?))
+            }
+        }
+        other => {
+            let backend = crate::algo::AlgoRegistry::global()
+                .create(other)
+                .ok_or_else(|| anyhow::anyhow!("algorithm '{algo_name}' is not registered"))?;
+            AlgoRuntime::new(other, backend)
+        }
     };
     tracing::info!("initialized algorithm: {}", algo.name());
 

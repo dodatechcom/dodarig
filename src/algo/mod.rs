@@ -1,3 +1,4 @@
+pub mod blake3;
 pub mod cryptonight;
 pub mod ghostrider;
 pub mod kawpow;
@@ -15,6 +16,7 @@ use crate::error::Error;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AlgorithmKind {
     RandomX,
+    Blake3,
     KawPow,
     CryptoNight,
     GhostRider,
@@ -24,6 +26,7 @@ impl AlgorithmKind {
     pub fn from_str(s: &str) -> Option<Self> {
         match s.to_lowercase().as_str() {
             "randomx" | "rx" => Some(Self::RandomX),
+            "blake3" | "b3" => Some(Self::Blake3),
             "kawpow" | "kp" => Some(Self::KawPow),
             "cryptonight" | "cn" => Some(Self::CryptoNight),
             "ghostrider" | "gr" => Some(Self::GhostRider),
@@ -34,6 +37,7 @@ impl AlgorithmKind {
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::RandomX => "RandomX",
+            Self::Blake3 => "Blake3",
             Self::KawPow => "KawPow",
             Self::CryptoNight => "CryptoNight",
             Self::GhostRider => "GhostRider",
@@ -118,6 +122,7 @@ impl AlgoRegistry {
                 Box::new(randomx::RandomX::new(&[0u8; 32], false)
                     .unwrap_or_else(|_| randomx::RandomX::new_light(&[0u8; 32]).unwrap()))
             });
+            reg.register(AlgorithmKind::Blake3, || Box::new(blake3::Blake3Backend::new()));
             reg.register(AlgorithmKind::KawPow, || Box::new(kawpow::KawPow::new()));
             reg.register(AlgorithmKind::CryptoNight, || {
                 Box::new(cryptonight::CryptoNight::new(cryptonight::CryptoNightVariant::V8))
@@ -161,7 +166,12 @@ mod tests {
     #[test]
     fn test_algorithm_registry_create() {
         let reg = AlgoRegistry::global();
-        // RandomX creation is slow, test stubs instead
+        // RandomX creation is slow, test Blake3 and stubs instead
+        let b3 = reg.create(AlgorithmKind::Blake3).unwrap();
+        assert_eq!(b3.name(), "Blake3");
+        let h = b3.calculate_hash(b"dodarig").unwrap();
+        assert_ne!(h, [0u8; 32]);
+
         let kp = reg.create(AlgorithmKind::KawPow);
         assert!(kp.is_some());
         assert_eq!(kp.unwrap().name(), "KawPow");
