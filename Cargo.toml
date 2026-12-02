@@ -35,6 +35,7 @@ groestl = "0.10"
 blake-hash = "0.4"
 jh = "0.2"
 skein = "0.2"
+x16rs-sys = "0.1"
 
 # Stratum V2
 codec_sv2 = { version = "5.0", features = ["noise_sv2"] }

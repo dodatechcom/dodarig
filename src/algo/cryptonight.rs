@@ -7,11 +7,9 @@ use crate::error::Error;
 use super::AlgorithmBackend;
 
 const MEMORY: usize = 2 * 1024 * 1024; // 2 MiB
-const MASK: usize = 0x1F_FFF0;
 const ITERATIONS: usize = 1 << 19; // 524,288 iterations (ITER / 2)
 
 const HEAVY_MEMORY: usize = 4 * 1024 * 1024; // 4 MiB
-const HEAVY_MASK: usize = 0x3F_FFF0;
 const HEAVY_ITERATIONS: usize = 1 << 18; // 262,144 iterations
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -289,10 +287,21 @@ fn v8_int_sqrt(n: u64) -> u64 {
 }
 
 fn cryptonight_hash(data: &[u8], variant: CryptoNightVariant, scratchpad: &mut [u8]) -> [u8; 32] {
-    let (memory, mask, iterations) = match variant {
-        CryptoNightVariant::Heavy => (HEAVY_MEMORY, HEAVY_MASK, HEAVY_ITERATIONS),
-        _ => (MEMORY, MASK, ITERATIONS),
+    let (memory, iterations) = match variant {
+        CryptoNightVariant::Heavy => (HEAVY_MEMORY, HEAVY_ITERATIONS),
+        _ => (MEMORY, ITERATIONS),
     };
+    cryptonight_hash_params(data, memory, iterations, variant, scratchpad)
+}
+
+pub(crate) fn cryptonight_hash_params(
+    data: &[u8],
+    memory: usize,
+    iterations: usize,
+    variant: CryptoNightVariant,
+    scratchpad: &mut [u8],
+) -> [u8; 32] {
+    let mask = memory - 16;
 
     let mut state = keccak1600(data);
 

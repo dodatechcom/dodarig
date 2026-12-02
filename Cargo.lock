@@ -644,6 +644,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "webpki-roots",
+ "x16rs-sys",
 ]
 
 [[package]]
@@ -2794,6 +2795,15 @@ name = "writeable"
 version = "0.6.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ffae5123b2d3fc086436f8834ae3ab053a283cfac8fe0a0b8eaae044768a4c4"
+
+[[package]]
+name = "x16rs-sys"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "871c2b6235334936d1be246c4512cc253316f0c2be87faba9b7c76c96e8eaccb"
+dependencies = [
+ "cc",
+]
 
 [[package]]
 name = "yoke"

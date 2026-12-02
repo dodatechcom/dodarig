@@ -14,7 +14,7 @@ This document tracks **all supported and planned algorithms and features** for *
 
 ### Planned CPU Algorithms (High Priority)
 - [x] **Blake3** (CPU & SIMD-accelerated BLAKE3 PoW) — *`src/algo/blake3.rs`*
-- [ ] **GhostRider** (Raptoreum `RTM` & CPU altcoins) — *slot ready in `src/algo/ghostrider.rs`*
+- [x] **GhostRider** (Raptoreum `RTM` & CPU altcoins) — *`src/algo/ghostrider.rs`*
 - [x] **CryptoNight** (v0, v7, v8, RTO, Heavy) — *`src/algo/cryptonight.rs`*
 - [ ] **VerusHash 2.2** (VerusCoin `VRSC`)
 - [ ] **Yespower / Yescrypt** (Yenten, Sugarchain, CPU-only coins)
