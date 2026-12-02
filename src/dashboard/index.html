@@ -241,6 +241,7 @@ main {
 <div id="tab-dashboard">
   <div class="stats-grid">
     <div class="stat-card"><div class="label">Hashrate</div><div class="value accent" id="hashrate">0</div></div>
+    <div class="stat-card"><div class="label">Est. Daily XMR</div><div class="value" id="est-earnings">-</div></div>
     <div class="stat-card"><div class="label">Accepted</div><div class="value success" id="accepted">0</div></div>
     <div class="stat-card"><div class="label">Rejected</div><div class="value danger" id="rejected">0</div></div>
     <div class="stat-card"><div class="label">Dev Fee</div><div class="value muted" id="devfee">0</div></div>
@@ -272,7 +273,15 @@ main {
     <span style="font-size:12px; color:var(--text-muted);">Switch profile anytime with: <code>dodarig --profile &lt;name&gt; --gui</code></span>
   </div>
   <div style="background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:16px; margin-bottom:16px;">
-    <h3 style="font-size:13px; color:var(--text-muted); margin-bottom:12px;">Add New Coin / Wallet Profile</h3>
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+      <h3 style="font-size:13px; color:var(--text-muted); margin:0;">Add New Coin / Wallet Profile</h3>
+      <div style="display:flex; align-items:center; gap:8px;">
+        <span style="font-size:11px; color:var(--text-muted);">Quick Pool Preset:</span>
+        <select id="pool-preset" class="theme-btn" onchange="applyPreset()">
+          <option value="">-- Choose a Pool --</option>
+        </select>
+      </div>
+    </div>
     <div style="display:grid; grid-template-columns:1fr 2fr 2fr 1fr auto; gap:8px; align-items:end;">
       <div><div style="font-size:11px; color:var(--text-muted); margin-bottom:4px;">Profile Name</div><input id="prof-name" class="theme-btn" style="width:100%; padding:6px 8px;" placeholder="monero"></div>
       <div><div style="font-size:11px; color:var(--text-muted); margin-bottom:4px;">Pool URL</div><input id="prof-url" class="theme-btn" style="width:100%; padding:6px 8px;" placeholder="stratum+ssl://pool.supportxmr.com:443"></div>
@@ -389,10 +398,18 @@ function connect() {
   ws.onmessage = (event) => {
     const d = JSON.parse(event.data);
     document.getElementById('hashrate').textContent = formatHR(d.hashrate);
+    document.getElementById('est-earnings').textContent = estimateXmrPerDay(d.hashrate);
     document.getElementById('accepted').textContent = fmtNum(d.shares.accepted);
     document.getElementById('rejected').textContent = fmtNum(d.shares.rejected);
     document.getElementById('devfee').textContent = fmtNum(d.shares.devfee);
     document.getElementById('uptime').textContent = fmtUptime(d.uptime_seconds);
+    if (d.paused) {
+      document.getElementById('status-dot').className = 'dot offline';
+      document.getElementById('status-text').textContent = 'Paused (Battery/Temp)';
+    } else {
+      document.getElementById('status-dot').className = 'dot online';
+      document.getElementById('status-text').textContent = 'Connected';
+    }
 
     if (d.pool) {
       document.getElementById('pool-url').textContent = d.pool.url;
@@ -460,7 +477,59 @@ function showTab(name) {
   document.querySelectorAll('header nav a').forEach(a => a.classList.remove('active'));
   document.querySelector(`header nav a[onclick*="${name}"]`).classList.add('active');
   if (name === 'fleet') loadFleet();
-  if (name === 'profiles') loadProfiles();
+  if (name === 'profiles') { loadPresets(); loadProfiles(); }
+}
+
+let cachedPresets = [];
+// Approximate Monero network hashrate (~2.7 GH/s) & daily emission (~432 XMR/day)
+function estimateXmrPerDay(hr) {
+  if (!hr || hr <= 0) return '0.00000 XMR';
+  const netHr = 2_700_000_000;
+  const xmrPerDay = (hr / netHr) * 432;
+  return xmrPerDay.toFixed(5) + ' XMR';
+}
+
+async function loadPresets() {
+  if (cachedPresets.length > 0) return;
+  try {
+    const r = await fetch('/api/presets');
+    const d = await r.json();
+    cachedPresets = d.presets || [];
+    const sel = document.getElementById('pool-preset');
+    cachedPresets.forEach((p, idx) => {
+      const opt = document.createElement('option');
+      opt.value = idx;
+      opt.textContent = p.label;
+      sel.appendChild(opt);
+    });
+  } catch (e) { /* ignore */ }
+}
+
+function applyPreset() {
+  const idx = document.getElementById('pool-preset').value;
+  if (idx === '') return;
+  const p = cachedPresets[Number(idx)];
+  if (!p) return;
+  document.getElementById('prof-name').value = p.coin;
+  document.getElementById('prof-url').value = p.url;
+}
+
+async function activateProfile(name) {
+  const msg = document.getElementById('prof-msg');
+  try {
+    const r = await fetch('/api/profiles/activate', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({name}),
+    });
+    const d = await r.json();
+    msg.style.color = r.ok ? 'var(--success)' : 'var(--danger)';
+    msg.textContent = d.message || 'Done';
+    if (r.ok) setTimeout(loadProfiles, 600);
+  } catch (e) {
+    msg.style.color = 'var(--danger)';
+    msg.textContent = 'Failed to switch profile.';
+  }
 }
 
 async function loadProfiles() {
@@ -480,7 +549,10 @@ async function loadProfiles() {
           <div style="font-size:12px; color:var(--text-muted); margin-top:4px;">Pool: ${escHtml(p.url)} &bull; Algo: ${escHtml(p.algorithm)}</div>
           <div style="font-size:12px; color:var(--text-muted);">Wallet: ${escHtml(p.user)}</div>
         </div>
-        <code style="font-size:12px; background:var(--surface2); padding:6px 10px; border-radius:6px;">dodarig --profile ${escHtml(p.name)} --gui</code>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <button class="theme-btn" onclick="activateProfile('${escHtml(p.name)}')" style="padding:6px 12px; font-weight:600;">Mine Now</button>
+          <code style="font-size:12px; background:var(--surface2); padding:6px 10px; border-radius:6px;">dodarig --profile ${escHtml(p.name)} --gui</code>
+        </div>
       </div>
     `).join('');
   } catch (e) { /* ignore */ }

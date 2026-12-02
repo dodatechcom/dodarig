@@ -29,6 +29,11 @@ async fn main() -> Result<(), anyhow::Error> {
         return Ok(());
     }
 
+    if cli.check_update {
+        run_update_check().await?;
+        return Ok(());
+    }
+
     let cfg = Arc::new(config::Config::load(&cli)?);
 
     if cli.list_profiles {
@@ -131,7 +136,7 @@ async fn main() -> Result<(), anyhow::Error> {
         None
     };
 
-    // Start alerting
+    // Start alerting & thermal/battery controls
     {
         let alert_stats = stats.clone();
         let cfg = cfg.clone();
@@ -140,10 +145,15 @@ async fn main() -> Result<(), anyhow::Error> {
             if let Some(ref webhook) = cfg.fleet.alert_webhook {
                 alert.config.webhook_url = Some(webhook.clone());
             }
+            alert.config.pause_on_battery = cfg.cpu.pause_on_battery;
+            alert.config.pause_temp_threshold = cfg.cpu.max_cpu_temp;
             alert.run().await;
         });
         tracing::info!("alerting enabled");
     }
+
+    let (profile_tx, mut profile_rx) = watch::channel::<Option<String>>(None);
+    let profile_tx = Arc::new(profile_tx);
 
     if cfg.api.enabled {
         let api_cfg = cfg.clone();
@@ -151,9 +161,10 @@ async fn main() -> Result<(), anyhow::Error> {
         let api_proxy = proxy_state.clone();
         let api_gpu = Some(gpu_mgr.clone());
         let api_shutdown = Some(shutdown_tx.clone());
+        let api_profile = Some(profile_tx.clone());
         let api_fleet = fleet_state.clone();
         tokio::spawn(async move {
-            if let Err(e) = api::serve(api_cfg, api_stats, api_proxy, api_gpu, api_shutdown, api_fleet).await {
+            if let Err(e) = api::serve(api_cfg, api_stats, api_proxy, api_gpu, api_shutdown, api_profile, api_fleet).await {
                 tracing::error!("API server failed: {e}");
             }
         });
@@ -221,24 +232,50 @@ async fn main() -> Result<(), anyhow::Error> {
         return Ok(());
     }
 
-    // Run the miner, listening for shutdown signal
-    let mut miner_handle = tokio::spawn(async move {
-        if let Err(e) = miner::run(cfg, stats, gpu_mgr).await {
-            tracing::error!("miner exited: {e}");
-        }
-    });
+    // Run the miner inside a supervisor loop so GUI profile switching can restart mining cleanly
+    let mut active_cfg = cfg;
+    loop {
+        let run_cfg = active_cfg.clone();
+        let run_stats = stats.clone();
+        let run_gpu = gpu_mgr.clone();
+        let mut miner_handle = tokio::spawn(async move {
+            if let Err(e) = miner::run(run_cfg, run_stats, run_gpu).await {
+                tracing::error!("miner exited: {e}");
+            }
+        });
 
-    let shutdown_fut = shutdown_rx.changed();
-    tokio::pin!(shutdown_fut);
-
-    tokio::select! {
-        _ = &mut shutdown_fut => {
-            tracing::info!("shutdown signal received, stopping miner");
-            miner_handle.abort();
-        }
-        result = &mut miner_handle => {
-            if let Err(e) = result {
-                tracing::error!("miner task join error: {e}");
+        tokio::select! {
+            _ = shutdown_rx.changed() => {
+                tracing::info!("shutdown signal received, stopping miner");
+                miner_handle.abort();
+                break;
+            }
+            Ok(()) = profile_rx.changed() => {
+                let next_profile = profile_rx.borrow().clone();
+                if let Some(prof_name) = next_profile {
+                    tracing::info!("reloading miner with profile '{prof_name}'");
+                    miner_handle.abort();
+                    let _ = miner_handle.await;
+                    let mut next_cli = config::Cli::parse();
+                    next_cli.profile = Some(prof_name);
+                    next_cli.bench = false;
+                    match config::Config::load(&next_cli) {
+                        Ok(new_cfg) => {
+                            active_cfg = Arc::new(new_cfg);
+                            continue;
+                        }
+                        Err(e) => {
+                            tracing::error!("failed to load profile: {e}");
+                            break;
+                        }
+                    }
+                }
+            }
+            result = &mut miner_handle => {
+                if let Err(e) = result {
+                    tracing::error!("miner task join error: {e}");
+                }
+                break;
             }
         }
     }
@@ -289,12 +326,24 @@ fn run_setup_wizard() -> Result<(), anyhow::Error> {
     println!("=== DodaRig Easy Setup Wizard ===");
     println!("This will save your coin, pool, and wallet into config.toml.\n");
 
-    let profile = prompt_line("Profile name (e.g. monero, zephyr)", "monero")?;
-    let default_url = if profile.eq_ignore_ascii_case("zephyr") {
-        "stratum+ssl://zeph.pool.example:3333"
+    let presets = config::pool_presets();
+    println!("Choose a pool preset (or enter 5 for custom):");
+    for (idx, p) in presets.iter().enumerate() {
+        println!("  {}) {}  [{}]", idx + 1, p.label, p.url);
+    }
+    println!("  {}) Custom Pool URL", presets.len() + 1);
+
+    let choice_str = prompt_line("Selection", "1")?;
+    let choice: usize = choice_str.parse().unwrap_or(1);
+
+    let (default_profile, default_url) = if choice >= 1 && choice <= presets.len() {
+        let p = &presets[choice - 1];
+        (p.coin, p.url)
     } else {
-        "stratum+ssl://pool.supportxmr.com:443"
+        ("monero", "stratum+ssl://pool.supportxmr.com:443")
     };
+
+    let profile = prompt_line("Profile name", default_profile)?;
     let url = prompt_line("Pool URL", default_url)?;
     let user = prompt_line("Your Wallet Address", "YOUR_WALLET_ADDRESS")?;
     let pass = prompt_line("Worker Name", "rig1")?;
@@ -331,5 +380,42 @@ fn run_setup_wizard() -> Result<(), anyhow::Error> {
 
     println!("You can now start mining anytime with:");
     println!("  dodarig --profile {profile} --gui");
+    Ok(())
+}
+
+async fn run_update_check() -> Result<(), anyhow::Error> {
+    let current = env!("CARGO_PKG_VERSION");
+    println!("DodaRig current version: v{current}");
+    println!("Checking https://download.dodatech.com/dodarig/latest.json ...");
+
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(5))
+        .build()?;
+    match client
+        .get("https://download.dodatech.com/dodarig/latest.json")
+        .send()
+        .await
+    {
+        Ok(resp) if resp.status().is_success() => {
+            let v: serde_json::Value = resp.json().await?;
+            let latest = v.get("version").and_then(|s| s.as_str()).unwrap_or(current);
+            let url = v
+                .get("url")
+                .and_then(|s| s.as_str())
+                .unwrap_or("https://dodatech.com/software/dodarig");
+            if latest != current {
+                println!("New version available: v{latest}");
+                println!("Download from: {url}");
+            } else {
+                println!("You are running the latest version (v{current}).");
+            }
+        }
+        Ok(resp) => {
+            println!("Update server returned HTTP {} — visit https://dodatech.com/software/dodarig", resp.status());
+        }
+        Err(e) => {
+            println!("Could not reach update server ({e}) — visit https://dodatech.com/software/dodarig");
+        }
+    }
     Ok(())
 }

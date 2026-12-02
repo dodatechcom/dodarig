@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 use rustls::RootCertStore;
 use rustls_pki_types::ServerName;
@@ -24,6 +25,8 @@ pub struct StratumClient {
     dev_fee: DevFeeScheduler,
     stats: Arc<Stats>,
     algo: Arc<AlgoRuntime>,
+    pending_submits: HashSet<u64>,
+    next_submit_id: u64,
 }
 
 impl StratumClient {
@@ -44,6 +47,8 @@ impl StratumClient {
             dev_fee: DevFeeScheduler::new(),
             stats,
             algo,
+            pending_submits: HashSet::new(),
+            next_submit_id: 10,
         }
     }
 
@@ -184,7 +189,8 @@ impl StratumClient {
                 share = self.share_rx.recv() => {
                     match share {
                         Some(share) => {
-                            self.submit_share(&share, &self.pool.user, &mut writer).await?;
+                            let user = self.pool.user.clone();
+                            self.submit_share(&share, &user, &mut writer).await?;
                         }
                         None => {
                             tracing::warn!("share channel closed");
@@ -243,6 +249,22 @@ impl StratumClient {
                     }
                     other => {
                         tracing::debug!("unhandled method: {other}");
+                    }
+                }
+            } else if let Some(id) = val.get("id").and_then(|v| v.as_u64()) {
+                if self.pending_submits.remove(&id) {
+                    let has_err = val.get("error").is_some_and(|e| !e.is_null());
+                    let res_ok = match val.get("result") {
+                        Some(serde_json::Value::Bool(b)) => *b,
+                        Some(serde_json::Value::Object(_)) => true,
+                        _ => false,
+                    };
+                    if !has_err && res_ok {
+                        self.stats.shares_accepted.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        tracing::info!("share accepted (id={id})");
+                    } else {
+                        self.stats.shares_rejected.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        tracing::warn!("share rejected (id={id}): {line}");
                     }
                 }
             }
@@ -384,23 +406,27 @@ impl StratumClient {
     }
 
     async fn submit_share(
-        &self,
+        &mut self,
         share: &Share,
         user: &str,
         writer: &mut (impl tokio::io::AsyncWriteExt + Unpin),
     ) -> Result<(), super::super::error::Error> {
         let nonce_hex = hex::encode(share.nonce);
-        let req = build_submit_request(
+        let id = self.next_submit_id;
+        self.next_submit_id = self.next_submit_id.wrapping_add(1).max(10);
+        let mut req = build_submit_request(
             user,
             &share.job_id,
             "00000000",
             "00000000",
             &nonce_hex,
         );
+        req.id = serde_json::Value::from(id);
         let data = serde_json::to_string(&req)
             .map_err(|e| super::super::error::Error::Stratum(format!("serialize: {e}")))?;
         writer.write_all(format!("{data}\n").as_bytes()).await
             .map_err(|e| super::super::error::Error::Stratum(format!("write: {e}")))?;
+        self.pending_submits.insert(id);
 
         if share.is_devfee {
             self.stats.shares_devfee.fetch_add(1, std::sync::atomic::Ordering::Relaxed);

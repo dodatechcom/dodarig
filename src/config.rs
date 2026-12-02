@@ -49,6 +49,15 @@ pub struct Cli {
     pub setup: bool,
 
     #[arg(long)]
+    pub check_update: bool,
+
+    #[arg(long)]
+    pub pause_on_battery: Option<bool>,
+
+    #[arg(long)]
+    pub max_cpu_temp: Option<f32>,
+
+    #[arg(long)]
     pub api_enabled: Option<bool>,
     #[arg(long)]
     pub api_address: Option<String>,
@@ -125,6 +134,52 @@ pub struct CpuConfig {
     pub max_threads_hint: usize,
     #[serde(default = "default_true")]
     pub r#yield: bool,
+    #[serde(default)]
+    pub pause_on_battery: bool,
+    #[serde(default)]
+    pub max_cpu_temp: Option<f32>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PoolPreset {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub coin: &'static str,
+    pub url: &'static str,
+    pub algorithm: &'static str,
+}
+
+pub fn pool_presets() -> &'static [PoolPreset] {
+    &[
+        PoolPreset {
+            id: "supportxmr",
+            label: "SupportXMR (Monero TLS)",
+            coin: "monero",
+            url: "stratum+ssl://pool.supportxmr.com:443",
+            algorithm: "randomx",
+        },
+        PoolPreset {
+            id: "moneroocean",
+            label: "MoneroOcean (Monero)",
+            coin: "monero",
+            url: "stratum+tcp://gulf.moneroocean.stream:10128",
+            algorithm: "randomx",
+        },
+        PoolPreset {
+            id: "hashvault",
+            label: "HashVault (Monero TLS)",
+            coin: "monero",
+            url: "stratum+ssl://pool.hashvault.pro:443",
+            algorithm: "randomx",
+        },
+        PoolPreset {
+            id: "zephyr-herominers",
+            label: "HeroMiners (Zephyr)",
+            coin: "zephyr",
+            url: "stratum+tcp://de.zephyr.herominers.com:1123",
+            algorithm: "randomx",
+        },
+    ]
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -340,6 +395,12 @@ impl Config {
         }
         if let Some(threads) = cli.threads {
             config.cpu.threads = threads;
+        }
+        if let Some(pob) = cli.pause_on_battery {
+            config.cpu.pause_on_battery = pob;
+        }
+        if let Some(max_t) = cli.max_cpu_temp {
+            config.cpu.max_cpu_temp = Some(max_t);
         }
         if let Some(hp) = cli.huge_pages {
             config.randomx.huge_pages = hp;
@@ -701,6 +762,8 @@ impl Default for CpuConfig {
             affinity: Vec::new(),
             max_threads_hint: 100,
             r#yield: true,
+            pause_on_battery: false,
+            max_cpu_temp: None,
         }
     }
 }

@@ -486,9 +486,16 @@ pub async fn fleet_test_webhook(
 pub async fn profiles_list(
     State(state): State<ApiState>,
 ) -> Json<serde_json::Value> {
-    let mut profiles: Vec<serde_json::Value> = state
-        .config
-        .profiles
+    let disk_cfg = tokio::fs::read_to_string(&state.config.config_path)
+        .await
+        .ok()
+        .and_then(|s| toml::from_str::<crate::config::Config>(&s).ok());
+    let profiles_map = disk_cfg
+        .as_ref()
+        .map(|c| &c.profiles)
+        .unwrap_or(&state.config.profiles);
+
+    let mut profiles: Vec<serde_json::Value> = profiles_map
         .iter()
         .map(|(name, p)| {
             json!({
@@ -507,6 +514,94 @@ pub async fn profiles_list(
         "active_profile": state.config.active_profile,
         "default_profile": state.config.default_profile,
         "profiles": profiles,
+    }))
+}
+
+#[derive(Deserialize)]
+pub struct ActivateProfilePayload {
+    pub name: String,
+}
+
+/// Switch the running miner to a saved coin/wallet profile.
+pub async fn profiles_activate(
+    State(state): State<ApiState>,
+    axum::Json(payload): axum::Json<ActivateProfilePayload>,
+) -> impl IntoResponse {
+    let name = payload.name.trim().to_string();
+    let disk_cfg = tokio::fs::read_to_string(&state.config.config_path)
+        .await
+        .ok()
+        .and_then(|s| toml::from_str::<crate::config::Config>(&s).ok());
+    let exists = disk_cfg
+        .as_ref()
+        .map(|c| c.profiles.contains_key(&name))
+        .unwrap_or_else(|| state.config.profiles.contains_key(&name));
+
+    if !exists {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({"status": "error", "message": format!("profile '{name}' not found")})),
+        );
+    }
+
+    if let Some(ref tx) = state.profile_tx {
+        let _ = tx.send(Some(name.clone()));
+        tracing::info!("switching active mining profile to '{name}'");
+        (
+            StatusCode::OK,
+            Json(json!({"status": "ok", "message": format!("Switching miner to profile '{name}'...")})),
+        )
+    } else {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"status": "error", "message": "profile switching not available"})),
+        )
+    }
+}
+
+/// Return built-in pool presets for easy setup.
+pub async fn presets_list() -> Json<serde_json::Value> {
+    Json(json!({
+        "presets": crate::config::pool_presets(),
+    }))
+}
+
+/// Check Cloudflare R2 for a newer DodaRig release.
+pub async fn update_check() -> Json<serde_json::Value> {
+    let current = env!("CARGO_PKG_VERSION");
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(5))
+        .build();
+    let Ok(client) = client else {
+        return Json(json!({"current_version": current, "update_available": false}));
+    };
+    match client
+        .get("https://download.dodatech.com/dodarig/latest.json")
+        .send()
+        .await
+    {
+        Ok(resp) if resp.status().is_success() => {
+            if let Ok(v) = resp.json::<serde_json::Value>().await {
+                let latest = v.get("version").and_then(|s| s.as_str()).unwrap_or(current);
+                let url = v
+                    .get("url")
+                    .and_then(|s| s.as_str())
+                    .unwrap_or("https://dodatech.com/software/dodarig");
+                return Json(json!({
+                    "current_version": current,
+                    "latest_version": latest,
+                    "update_available": latest != current,
+                    "download_url": url,
+                }));
+            }
+        }
+        _ => {}
+    }
+    Json(json!({
+        "current_version": current,
+        "latest_version": current,
+        "update_available": false,
+        "download_url": "https://dodatech.com/software/dodarig",
     }))
 }
 

@@ -126,6 +126,17 @@ async fn worker_loop(
         let mut new_job_received = None;
 
         for nonce in (id as u64..=u32::MAX as u64).step_by(step) {
+            while stats.is_paused() {
+                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                if let Ok(new_job) = job_rx.try_recv() {
+                    new_job_received = Some(new_job);
+                    break;
+                }
+            }
+            if new_job_received.is_some() {
+                break;
+            }
+
             blob[39..43].copy_from_slice(&(nonce as u32).to_le_bytes());
 
             let hash = match local_backend.calculate_hash(&blob) {

@@ -229,6 +229,8 @@ pub struct AlertConfig {
     pub max_temp: f32,
     pub check_interval: Duration,
     pub webhook_url: Option<String>,
+    pub pause_on_battery: bool,
+    pub pause_temp_threshold: Option<f32>,
 }
 
 impl Default for AlertConfig {
@@ -236,8 +238,10 @@ impl Default for AlertConfig {
         Self {
             min_hashrate: 100,
             max_temp: 85.0,
-            check_interval: Duration::from_secs(60),
+            check_interval: Duration::from_secs(15),
             webhook_url: None,
+            pause_on_battery: false,
+            pause_temp_threshold: None,
         }
     }
 }
@@ -296,10 +300,14 @@ impl AlertManager {
                 self.send_webhook(&msg).await;
             }
 
+            let mut max_observed_temp: f32 = 0.0;
             if let Some(ref mut comps) = components {
                 comps.refresh(true);
                 for comp in comps.iter() {
                     if let Some(temp) = comp.temperature() {
+                        if temp > max_observed_temp {
+                            max_observed_temp = temp;
+                        }
                         if temp > self.config.max_temp {
                             let msg = format!(
                                 "high temperature on {}: {:.1}°C (threshold: {:.1}°C)",
@@ -309,6 +317,24 @@ impl AlertManager {
                             self.send_webhook(&msg).await;
                         }
                     }
+                }
+            }
+
+            // Auto-pause on battery or high CPU temperature
+            let on_battery = self.config.pause_on_battery && is_on_battery();
+            let was_paused = self.stats.is_paused();
+            let overheated = match self.config.pause_temp_threshold {
+                Some(limit) if was_paused => max_observed_temp > (limit - 5.0),
+                Some(limit) => max_observed_temp > limit,
+                None => false,
+            };
+            let should_pause = on_battery || overheated;
+            if should_pause != was_paused {
+                self.stats.set_paused(should_pause);
+                if should_pause {
+                    tracing::warn!("mining paused (on_battery={on_battery}, temp={max_observed_temp:.1}°C)");
+                } else {
+                    tracing::info!("mining resumed (AC power & temp={max_observed_temp:.1}°C)");
                 }
             }
 
@@ -383,4 +409,54 @@ pub struct FleetState {
     pub controller: tokio::sync::Mutex<FleetController>,
     pub config: FleetConfig,
     pub alert_manager: Option<Arc<AlertManager>>,
+}
+
+/// Detect whether the machine is currently running on battery power.
+pub fn is_on_battery() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        #[repr(C)]
+        struct SystemPowerStatus {
+            ac_line_status: u8,
+            battery_flag: u8,
+            battery_life_percent: u8,
+            system_status_flag: u8,
+            battery_life_time: u32,
+            battery_full_life_time: u32,
+        }
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetSystemPowerStatus(lp_system_power_status: *mut SystemPowerStatus) -> i32;
+        }
+        let mut status = SystemPowerStatus {
+            ac_line_status: 255,
+            battery_flag: 0,
+            battery_life_percent: 255,
+            system_status_flag: 0,
+            battery_life_time: 0,
+            battery_full_life_time: 0,
+        };
+        if unsafe { GetSystemPowerStatus(&mut status) } != 0 {
+            return status.ac_line_status == 0;
+        }
+        false
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(entries) = std::fs::read_dir("/sys/class/power_supply") {
+            for entry in entries.flatten() {
+                let status_path = entry.path().join("status");
+                if let Ok(s) = std::fs::read_to_string(status_path) {
+                    if s.trim().eq_ignore_ascii_case("Discharging") {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        false
+    }
 }

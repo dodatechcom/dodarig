@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -8,6 +8,7 @@ pub struct Stats {
     pub shares_accepted: AtomicU64,
     pub shares_rejected: AtomicU64,
     pub shares_devfee: AtomicU64,
+    pub paused: AtomicBool,
     pub start_time: Instant,
     pub last_hash_count: AtomicU64,
     pub last_sample_time: parking_lot::Mutex<Instant>,
@@ -25,6 +26,7 @@ impl Stats {
             shares_accepted: AtomicU64::new(0),
             shares_rejected: AtomicU64::new(0),
             shares_devfee: AtomicU64::new(0),
+            paused: AtomicBool::new(false),
             start_time: Instant::now(),
             last_hash_count: AtomicU64::new(0),
             last_sample_time: parking_lot::Mutex::new(Instant::now()),
@@ -78,6 +80,14 @@ impl Stats {
 
     pub fn rejected_count(&self) -> u64 {
         self.shares_rejected.load(Ordering::Relaxed)
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.paused.load(Ordering::Relaxed)
+    }
+
+    pub fn set_paused(&self, val: bool) {
+        self.paused.store(val, Ordering::Relaxed);
     }
 
     pub fn print_report(&self) {

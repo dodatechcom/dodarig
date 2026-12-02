@@ -23,6 +23,7 @@ pub struct ApiState {
     pub proxy: Option<Arc<ProxyState>>,
     pub gpu: Option<Arc<Mutex<GpuManager>>>,
     pub shutdown_tx: Option<Arc<tokio::sync::watch::Sender<bool>>>,
+    pub profile_tx: Option<Arc<tokio::sync::watch::Sender<Option<String>>>>,
     pub fleet: Option<Arc<FleetState>>,
 }
 
@@ -68,6 +69,7 @@ pub async fn serve(
     proxy_state: Option<Arc<ProxyState>>,
     gpu_mgr: Option<Arc<Mutex<GpuManager>>>,
     shutdown_tx: Option<Arc<tokio::sync::watch::Sender<bool>>>,
+    profile_tx: Option<Arc<tokio::sync::watch::Sender<Option<String>>>>,
     fleet_state: Option<Arc<FleetState>>,
 ) -> Result<(), anyhow::Error> {
     let addr = format!("{}:{}", config.api.address, config.api.port);
@@ -79,6 +81,7 @@ pub async fn serve(
         proxy: proxy_state,
         gpu: gpu_mgr,
         shutdown_tx,
+        profile_tx,
         fleet: fleet_state,
     };
 
@@ -91,6 +94,8 @@ pub async fn serve(
         .route("/api/gpu/devices", get(routes::gpu_devices))
         .route("/api/gpu/health", get(routes::gpu_health))
         .route("/api/profiles", get(routes::profiles_list))
+        .route("/api/presets", get(routes::presets_list))
+        .route("/api/update", get(routes::update_check))
         .route("/metrics", get(routes::metrics))
         .route("/ws", get(ws::ws_handler))
         .route("/theme-custom.css", get(theme_css))
@@ -109,6 +114,7 @@ pub async fn serve(
         .route("/api/config", get(routes::config))
         .route("/api/config", put(routes::update_config))
         .route("/api/profiles", post(routes::profiles_save))
+        .route("/api/profiles/activate", post(routes::profiles_activate))
         .route("/api/restart", post(routes::restart))
         .route("/api/stop", post(routes::stop));
 

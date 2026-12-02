@@ -66,6 +66,7 @@ async fn send_stats(socket: &mut WebSocket, stats: &crate::telemetry::Stats, con
         "version": env!("CARGO_PKG_VERSION"),
         "mode": config.randomx.mode,
         "algorithm": "RandomX",
+        "paused": stats.is_paused(),
     });
 
     let text = msg.to_string();
