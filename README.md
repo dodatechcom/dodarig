@@ -5,9 +5,10 @@
   <p><strong>A next-generation Monero (RandomX) CPU miner in pure Rust &mdash; with CLI, Web GUI, Stratum V1 TLS + V2, and an industry-lowest 0.5% dev fee.</strong></p>
 
   <p>
+    <a href="https://download.dodatech.com/dodarig/releases/windows/dodarig-v0.1.0-windows-x86_64.zip"><strong>Download v0.1.0 (Windows .zip)</strong></a> &bull;
+    <a href="https://download.dodatech.com/dodarig/releases/windows/SHA256SUMS.txt">SHA-256</a> &bull;
     <a href="https://dodatech.com/software/dodarig">Product Page</a> &bull;
-    <a href="https://dodatech.com/docs/dodarig">Full Documentation</a> &bull;
-    <a href="https://dodatech.com">DodaTech.com</a>
+    <a href="https://dodatech.com/docs/dodarig">Full Documentation</a>
   </p>
 </div>
 
