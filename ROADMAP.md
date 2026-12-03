@@ -16,7 +16,7 @@ This document tracks **all supported and planned algorithms and features** for *
 - [x] **Blake3** (CPU & SIMD-accelerated BLAKE3 PoW) — *`src/algo/blake3.rs`*
 - [x] **GhostRider** (Raptoreum `RTM` & CPU altcoins) — *`src/algo/ghostrider.rs`*
 - [x] **CryptoNight** (v0, v7, v8, RTO, Heavy) — *`src/algo/cryptonight.rs`*
-- [ ] **VerusHash 2.2** (VerusCoin `VRSC`)
+- [x] **VerusHash 2.2** (VerusCoin `VRSC`) — *`src/algo/verushash.rs`*
 - [ ] **Yespower / Yescrypt** (Yenten, Sugarchain, CPU-only coins)
 - [ ] **RandomWOW / RandomARQ / RandomSFX** (RandomX variants with custom parameters)
 

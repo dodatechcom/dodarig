@@ -612,6 +612,7 @@ dependencies = [
  "blake-hash",
  "blake3",
  "buffer_sv2",
+ "cc",
  "clap",
  "codec_sv2",
  "common_messages_sv2",

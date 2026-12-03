@@ -3,6 +3,7 @@ pub mod cryptonight;
 pub mod ghostrider;
 pub mod kawpow;
 pub mod randomx;
+pub mod verushash;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -20,6 +21,7 @@ pub enum AlgorithmKind {
     KawPow,
     CryptoNight,
     GhostRider,
+    VerusHash,
 }
 
 impl AlgorithmKind {
@@ -30,6 +32,7 @@ impl AlgorithmKind {
             "kawpow" | "kp" => Some(Self::KawPow),
             "cryptonight" | "cn" => Some(Self::CryptoNight),
             "ghostrider" | "gr" => Some(Self::GhostRider),
+            "verushash" | "verus" | "vrsc" | "vh" => Some(Self::VerusHash),
             _ => None,
         }
     }
@@ -41,6 +44,7 @@ impl AlgorithmKind {
             Self::KawPow => "KawPow",
             Self::CryptoNight => "CryptoNight",
             Self::GhostRider => "GhostRider",
+            Self::VerusHash => "VerusHash",
         }
     }
 }
@@ -128,6 +132,7 @@ impl AlgoRegistry {
                 Box::new(cryptonight::CryptoNight::new(cryptonight::CryptoNightVariant::V8))
             });
             reg.register(AlgorithmKind::GhostRider, || Box::new(ghostrider::GhostRider::new()));
+            reg.register(AlgorithmKind::VerusHash, || Box::new(verushash::VerusHash::default()));
             reg
         })
     }
