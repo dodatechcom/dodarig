@@ -96,6 +96,7 @@ pub async fn serve(
         .route("/api/profiles", get(routes::profiles_list))
         .route("/api/presets", get(routes::presets_list))
         .route("/api/update", get(routes::update_check))
+        .route("/api/market", get(routes::market_feed))
         .route("/metrics", get(routes::metrics))
         .route("/ws", get(ws::ws_handler))
         .route("/theme-custom.css", get(theme_css))
@@ -116,7 +117,8 @@ pub async fn serve(
         .route("/api/fleet/rigs/{name}/config", put(routes::fleet_update_rig_config))
         .route("/api/fleet/webhook", post(routes::fleet_test_webhook))
         .route("/api/restart", post(routes::restart))
-        .route("/api/stop", post(routes::stop));
+        .route("/api/stop", post(routes::stop))
+        .route("/api/control", post(routes::control_miner));
 
     let admin_routes = if has_token {
         let auth_layer = ServiceBuilder::new()

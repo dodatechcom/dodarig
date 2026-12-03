@@ -34,6 +34,21 @@ async fn main() -> Result<(), anyhow::Error> {
         return Ok(());
     }
 
+    if cli.self_update {
+        dodarig::service::self_update().await?;
+        return Ok(());
+    }
+
+    if cli.install_service {
+        let cfg_arg = cli.config.as_ref().map(|p| p.to_string_lossy().to_string());
+        dodarig::service::install_service(cfg_arg.as_deref())?;
+        return Ok(());
+    }
+
+    if cli.auto_elevate && hugepages::relaunch_elevated_if_needed() {
+        return Ok(());
+    }
+
     let cfg = Arc::new(config::Config::load(&cli)?);
 
     if cli.list_profiles {

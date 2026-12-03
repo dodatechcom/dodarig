@@ -3,11 +3,20 @@ use randomx_rs::{RandomXCache, RandomXDataset, RandomXFlag, RandomXVM};
 use crate::error::Error;
 use super::AlgorithmBackend;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RandomXVariant {
+    Standard,
+    Wow,
+    Arq,
+    Sfx,
+}
+
 pub struct RandomX {
     cache: Option<RandomXCache>,
     dataset: Option<RandomXDataset>,
     vm: RandomXVM,
     flags: RandomXFlag,
+    variant: RandomXVariant,
 }
 
 unsafe impl Send for RandomX {}
@@ -15,6 +24,14 @@ unsafe impl Sync for RandomX {}
 
 impl RandomX {
     pub fn new(seed_hash: &[u8; 32], huge_pages: bool) -> Result<Self, Error> {
+        Self::new_with_variant(seed_hash, huge_pages, RandomXVariant::Standard)
+    }
+
+    pub fn new_with_variant(
+        seed_hash: &[u8; 32],
+        huge_pages: bool,
+        variant: RandomXVariant,
+    ) -> Result<Self, Error> {
         let mut flags = RandomXFlag::get_recommended_flags() | RandomXFlag::FLAG_FULL_MEM;
 
         if huge_pages {
@@ -45,10 +62,14 @@ impl RandomX {
         let vm = RandomXVM::new(flags, None, Some(dataset.clone()))
             .map_err(Error::RandomX)?;
 
-        Ok(Self { cache: None, dataset: Some(dataset), vm, flags })
+        Ok(Self { cache: None, dataset: Some(dataset), vm, flags, variant })
     }
 
     pub fn new_light(seed_hash: &[u8; 32]) -> Result<Self, Error> {
+        Self::new_light_with_variant(seed_hash, RandomXVariant::Standard)
+    }
+
+    pub fn new_light_with_variant(seed_hash: &[u8; 32], variant: RandomXVariant) -> Result<Self, Error> {
         let flags = RandomXFlag::get_recommended_flags();
 
         let cache = RandomXCache::new(flags, seed_hash)
@@ -56,7 +77,7 @@ impl RandomX {
         let vm = RandomXVM::new(flags, Some(cache.clone()), None)
             .map_err(Error::RandomX)?;
 
-        Ok(Self { cache: Some(cache), dataset: None, vm, flags })
+        Ok(Self { cache: Some(cache), dataset: None, vm, flags, variant })
     }
 }
 
@@ -71,17 +92,23 @@ impl AlgorithmBackend for RandomX {
     }
 
     fn update_seed(&mut self, seed_hash: [u8; 32]) -> Result<(), Error> {
+        let variant = self.variant;
         if self.flags.contains(RandomXFlag::FLAG_FULL_MEM) {
             let huge_pages = self.flags.contains(RandomXFlag::FLAG_LARGE_PAGES);
-            *self = Self::new(&seed_hash, huge_pages)?;
+            *self = Self::new_with_variant(&seed_hash, huge_pages, variant)?;
         } else {
-            *self = Self::new_light(&seed_hash)?;
+            *self = Self::new_light_with_variant(&seed_hash, variant)?;
         }
         Ok(())
     }
 
     fn name(&self) -> &'static str {
-        "RandomX"
+        match self.variant {
+            RandomXVariant::Standard => "RandomX",
+            RandomXVariant::Wow => "RandomWOW",
+            RandomXVariant::Arq => "RandomARQ",
+            RandomXVariant::Sfx => "RandomSFX",
+        }
     }
 
     fn fork(&self) -> Result<Box<dyn AlgorithmBackend>, Error> {
@@ -92,6 +119,7 @@ impl AlgorithmBackend for RandomX {
             dataset: self.dataset.clone(),
             vm,
             flags: self.flags,
+            variant: self.variant,
         }))
     }
 }

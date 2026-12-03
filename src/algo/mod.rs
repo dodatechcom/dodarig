@@ -1,9 +1,12 @@
+pub mod autolykos2;
 pub mod blake3;
 pub mod cryptonight;
+pub mod fishhash;
 pub mod ghostrider;
 pub mod kawpow;
 pub mod randomx;
 pub mod verushash;
+pub mod yespower;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -17,22 +20,36 @@ use crate::error::Error;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AlgorithmKind {
     RandomX,
+    RandomWOW,
+    RandomARQ,
+    RandomSFX,
     Blake3,
     KawPow,
+    Autolykos2,
+    FishHash,
     CryptoNight,
     GhostRider,
     VerusHash,
+    Yespower,
+    Yescrypt,
 }
 
 impl AlgorithmKind {
     pub fn from_str(s: &str) -> Option<Self> {
         match s.to_lowercase().as_str() {
-            "randomx" | "rx" => Some(Self::RandomX),
+            "randomx" | "rx" | "rx/0" => Some(Self::RandomX),
+            "randomwow" | "rx/wow" | "wow" => Some(Self::RandomWOW),
+            "randomarq" | "rx/arq" | "arq" => Some(Self::RandomARQ),
+            "randomsfx" | "rx/sfx" | "sfx" => Some(Self::RandomSFX),
             "blake3" | "b3" => Some(Self::Blake3),
             "kawpow" | "kp" => Some(Self::KawPow),
+            "autolykos2" | "autolykos" | "ergo" | "erg" => Some(Self::Autolykos2),
+            "fishhash" | "fh" | "ironfish" | "karlsen" => Some(Self::FishHash),
             "cryptonight" | "cn" => Some(Self::CryptoNight),
             "ghostrider" | "gr" => Some(Self::GhostRider),
             "verushash" | "verus" | "vrsc" | "vh" => Some(Self::VerusHash),
+            "yespower" | "yp" => Some(Self::Yespower),
+            "yescrypt" | "yc" => Some(Self::Yescrypt),
             _ => None,
         }
     }
@@ -40,11 +57,18 @@ impl AlgorithmKind {
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::RandomX => "RandomX",
+            Self::RandomWOW => "RandomWOW",
+            Self::RandomARQ => "RandomARQ",
+            Self::RandomSFX => "RandomSFX",
             Self::Blake3 => "Blake3",
             Self::KawPow => "KawPow",
+            Self::Autolykos2 => "Autolykos2",
+            Self::FishHash => "FishHash",
             Self::CryptoNight => "CryptoNight",
             Self::GhostRider => "GhostRider",
             Self::VerusHash => "VerusHash",
+            Self::Yespower => "Yespower",
+            Self::Yescrypt => "Yescrypt",
         }
     }
 }
@@ -126,13 +150,43 @@ impl AlgoRegistry {
                 Box::new(randomx::RandomX::new(&[0u8; 32], false)
                     .unwrap_or_else(|_| randomx::RandomX::new_light(&[0u8; 32]).unwrap()))
             });
+            reg.register(AlgorithmKind::RandomWOW, || {
+                Box::new(
+                    randomx::RandomX::new_with_variant(&[0u8; 32], false, randomx::RandomXVariant::Wow)
+                        .unwrap_or_else(|_| {
+                            randomx::RandomX::new_light_with_variant(&[0u8; 32], randomx::RandomXVariant::Wow).unwrap()
+                        }),
+                )
+            });
+            reg.register(AlgorithmKind::RandomARQ, || {
+                Box::new(
+                    randomx::RandomX::new_with_variant(&[0u8; 32], false, randomx::RandomXVariant::Arq)
+                        .unwrap_or_else(|_| {
+                            randomx::RandomX::new_light_with_variant(&[0u8; 32], randomx::RandomXVariant::Arq).unwrap()
+                        }),
+                )
+            });
+            reg.register(AlgorithmKind::RandomSFX, || {
+                Box::new(
+                    randomx::RandomX::new_with_variant(&[0u8; 32], false, randomx::RandomXVariant::Sfx)
+                        .unwrap_or_else(|_| {
+                            randomx::RandomX::new_light_with_variant(&[0u8; 32], randomx::RandomXVariant::Sfx).unwrap()
+                        }),
+                )
+            });
             reg.register(AlgorithmKind::Blake3, || Box::new(blake3::Blake3Backend::new()));
             reg.register(AlgorithmKind::KawPow, || Box::new(kawpow::KawPow::new()));
+            reg.register(AlgorithmKind::Autolykos2, || Box::new(autolykos2::Autolykos2::default()));
+            reg.register(AlgorithmKind::FishHash, || Box::new(fishhash::FishHash::new()));
             reg.register(AlgorithmKind::CryptoNight, || {
                 Box::new(cryptonight::CryptoNight::new(cryptonight::CryptoNightVariant::V8))
             });
             reg.register(AlgorithmKind::GhostRider, || Box::new(ghostrider::GhostRider::new()));
             reg.register(AlgorithmKind::VerusHash, || Box::new(verushash::VerusHash::default()));
+            reg.register(AlgorithmKind::Yespower, || Box::new(yespower::Yespower::default()));
+            reg.register(AlgorithmKind::Yescrypt, || {
+                Box::new(yespower::Yespower::new(yespower::YespowerVariant::Yescrypt))
+            });
             reg
         })
     }

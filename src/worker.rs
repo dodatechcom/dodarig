@@ -66,6 +66,10 @@ impl WorkerPool {
     pub fn set_share_tx(&self, tx: UnboundedSender<Share>) {
         *self.share_tx.lock().unwrap() = Some(tx);
     }
+
+    pub fn share_tx_handle(&self) -> Arc<Mutex<Option<UnboundedSender<Share>>>> {
+        self.share_tx.clone()
+    }
 }
 
 async fn worker_loop(
@@ -126,7 +130,7 @@ async fn worker_loop(
         let mut new_job_received = None;
 
         for nonce in (id as u64..=u32::MAX as u64).step_by(step) {
-            while stats.is_paused() {
+            while stats.is_paused() || id >= stats.active_threads.load(Ordering::Relaxed) {
                 tokio::time::sleep(std::time::Duration::from_millis(500)).await;
                 if let Ok(new_job) = job_rx.try_recv() {
                     new_job_received = Some(new_job);

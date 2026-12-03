@@ -29,6 +29,7 @@ rustls-pki-types = "1"
 sysinfo = "0.40"
 nvml-wrapper = "0.13"
 blake3 = "1"
+blake2 = "0.10"
 aes = { version = "0.8", features = ["hazmat"] }
 tiny-keccak = { version = "2.0", features = ["keccak"] }
 groestl = "0.10"
@@ -36,6 +37,8 @@ blake-hash = "0.4"
 jh = "0.2"
 skein = "0.2"
 x16rs-sys = "0.1"
+rust-yespower = { version = "0.4", features = ["pure-rust", "std"] }
+yescrypt = "0.1"
 
 # Stratum V2
 codec_sv2 = { version = "5.0", features = ["noise_sv2"] }

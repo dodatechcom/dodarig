@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -9,6 +9,7 @@ pub struct Stats {
     pub shares_rejected: AtomicU64,
     pub shares_devfee: AtomicU64,
     pub paused: AtomicBool,
+    pub active_threads: AtomicUsize,
     pub start_time: Instant,
     pub last_hash_count: AtomicU64,
     pub last_sample_time: parking_lot::Mutex<Instant>,
@@ -27,6 +28,7 @@ impl Stats {
             shares_rejected: AtomicU64::new(0),
             shares_devfee: AtomicU64::new(0),
             paused: AtomicBool::new(false),
+            active_threads: AtomicUsize::new(thread_count),
             start_time: Instant::now(),
             last_hash_count: AtomicU64::new(0),
             last_sample_time: parking_lot::Mutex::new(Instant::now()),

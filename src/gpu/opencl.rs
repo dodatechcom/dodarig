@@ -449,6 +449,65 @@ impl GpuBackend for OpenclBackend {
             return Err(crate::error::Error::Protocol(format!("OpenCL device {device_id} not found")));
         }
         let core_clock = Self::get_device_info_u32(lib, dev, CL_DEVICE_MAX_CLOCK_FREQUENCY).unwrap_or(0);
-        Ok(GpuHealthStats { temperature: 0.0, power: 0.0, fan_speed: 0.0, core_clock, memory_clock: 0 })
+        let (temperature, power, fan_speed) = read_amd_rocm_or_sysfs_telemetry(device_id);
+        Ok(GpuHealthStats { temperature, power, fan_speed, core_clock, memory_clock: 0 })
     }
+}
+
+fn read_amd_rocm_or_sysfs_telemetry(device_id: usize) -> (f32, f32, f32) {
+    // 1. Try rocm-smi JSON output (works on Linux & Windows ROCm/HIP installations)
+    if let Ok(output) = std::process::Command::new("rocm-smi")
+        .args(["--showtemp", "--showpower", "--showfan", "--json"])
+        .output()
+    {
+        if output.status.success() {
+            if let Ok(val) = serde_json::from_slice::<serde_json::Value>(&output.stdout) {
+                let key = format!("card{device_id}");
+                if let Some(card) = val.get(&key) {
+                    let temp = card.get("Temperature (Sensor edge) (C)")
+                        .or_else(|| card.get("Temperature (Sensor junction) (C)"))
+                        .and_then(|v| v.as_str()?.parse::<f32>().ok())
+                        .unwrap_or(0.0);
+                    let power = card.get("Average Graphics Package Power (W)")
+                        .and_then(|v| v.as_str()?.parse::<f32>().ok())
+                        .unwrap_or(0.0);
+                    let fan = card.get("Fan speed (%)")
+                        .and_then(|v| v.as_str()?.parse::<f32>().ok())
+                        .unwrap_or(0.0);
+                    return (temp, power, fan);
+                }
+            }
+        }
+    }
+
+    // 2. Linux sysfs hwmon fallback for amdgpu (/sys/class/drm/card{id}/device/hwmon/hwmon*)
+    #[cfg(target_os = "linux")]
+    {
+        let drm_hwmon = format!("/sys/class/drm/card{device_id}/device/hwmon");
+        if let Ok(entries) = std::fs::read_dir(&drm_hwmon) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                let temp = std::fs::read_to_string(p.join("temp1_input"))
+                    .ok()
+                    .and_then(|s| s.trim().parse::<f32>().ok())
+                    .map(|mc| mc / 1000.0)
+                    .unwrap_or(0.0);
+                let power = std::fs::read_to_string(p.join("power1_average"))
+                    .ok()
+                    .and_then(|s| s.trim().parse::<f32>().ok())
+                    .map(|uw| uw / 1_000_000.0)
+                    .unwrap_or(0.0);
+                let fan = std::fs::read_to_string(p.join("pwm1"))
+                    .ok()
+                    .and_then(|s| s.trim().parse::<f32>().ok())
+                    .map(|pwm| (pwm / 255.0) * 100.0)
+                    .unwrap_or(0.0);
+                if temp > 0.0 || power > 0.0 {
+                    return (temp, power, fan);
+                }
+            }
+        }
+    }
+
+    (0.0, 0.0, 0.0)
 }

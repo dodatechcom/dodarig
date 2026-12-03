@@ -241,11 +241,22 @@ main {
 <div id="tab-dashboard">
   <div class="stats-grid">
     <div class="stat-card"><div class="label">Hashrate</div><div class="value accent" id="hashrate">0</div></div>
-    <div class="stat-card"><div class="label">Est. Daily XMR</div><div class="value" id="est-earnings">-</div></div>
+    <div class="stat-card"><div class="label">Est. Daily XMR</div><div class="value" id="est-earnings">-</div><div class="label" id="market-info" style="margin-top:4px;font-size:11px;">Loading market...</div></div>
     <div class="stat-card"><div class="label">Accepted</div><div class="value success" id="accepted">0</div></div>
     <div class="stat-card"><div class="label">Rejected</div><div class="value danger" id="rejected">0</div></div>
     <div class="stat-card"><div class="label">Dev Fee</div><div class="value muted" id="devfee">0</div></div>
     <div class="stat-card"><div class="label">Uptime</div><div class="value" id="uptime">0s</div></div>
+  </div>
+
+  <div class="chart-container" style="display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 16px;margin-bottom:16px;flex-wrap:wrap;">
+    <div style="display:flex;align-items:center;gap:10px;">
+      <button class="theme-btn" id="btn-pause-toggle" style="cursor:pointer;font-weight:600;">Pause Mining</button>
+      <span id="control-status" style="font-size:12px;color:var(--muted);">Active</span>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;">
+      <label for="thread-slider" style="font-size:13px;">Active Threads: <strong id="thread-slider-val">-</strong></label>
+      <input type="range" id="thread-slider" min="1" max="1" value="1" style="width:160px;accent-color:var(--accent);">
+    </div>
   </div>
 
   <div class="chart-container">
@@ -466,6 +477,70 @@ function loadCustomTheme() {
 document.getElementById('theme-select').addEventListener('change', (e) => {
   document.documentElement.setAttribute('data-theme', e.target.value);
 });
+
+let liveMarket = { xmr_usd: 0, xmr_difficulty: 0 };
+let minerPaused = false;
+
+async function refreshMarketAndControls() {
+  try {
+    const mRes = await fetch('/api/market');
+    if (mRes.ok) {
+      liveMarket = await mRes.json();
+      const diffG = liveMarket.xmr_difficulty ? (liveMarket.xmr_difficulty / 1e9).toFixed(1) + 'G' : '-';
+      const price = liveMarket.xmr_usd ? '$' + liveMarket.xmr_usd.toFixed(2) : '-';
+      document.getElementById('market-info').textContent = `XMR ${price} | Diff ${diffG}`;
+    }
+  } catch {}
+  try {
+    const sRes = await fetch('/api/summary');
+    if (sRes.ok) {
+      const s = await sRes.json();
+      minerPaused = !!s.paused;
+      document.getElementById('btn-pause-toggle').textContent = minerPaused ? 'Resume Mining' : 'Pause Mining';
+      document.getElementById('control-status').textContent = minerPaused ? 'Paused' : 'Active';
+      if (s.max_threads) {
+        const slider = document.getElementById('thread-slider');
+        slider.max = s.max_threads;
+        slider.value = s.active_threads || s.max_threads;
+        document.getElementById('thread-slider-val').textContent = `${slider.value} / ${s.max_threads}`;
+      }
+    }
+  } catch {}
+}
+
+document.getElementById('btn-pause-toggle').addEventListener('click', async () => {
+  try {
+    const res = await fetch('/api/control', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paused: !minerPaused }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      minerPaused = !!data.paused;
+      document.getElementById('btn-pause-toggle').textContent = minerPaused ? 'Resume Mining' : 'Pause Mining';
+      document.getElementById('control-status').textContent = minerPaused ? 'Paused' : 'Active';
+    }
+  } catch {}
+});
+
+document.getElementById('thread-slider').addEventListener('change', async (e) => {
+  const threads = parseInt(e.target.value, 10);
+  try {
+    const res = await fetch('/api/control', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ threads }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      document.getElementById('thread-slider-val').textContent = `${data.active_threads} / ${data.max_threads}`;
+    }
+  } catch {}
+});
+
+refreshMarketAndControls();
+setInterval(refreshMarketAndControls, 60000);
 
 // ══════════════════════════════════════════════════════════════════════════
 // Tab switching

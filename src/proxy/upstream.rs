@@ -1,25 +1,29 @@
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, mpsc};
 use tracing;
 
 use crate::config::PoolConfig;
-use crate::stratum::protocol::{build_authorize_request, build_subscribe_request, MiningNotify};
+use crate::stratum::protocol::{build_authorize_request, build_submit_request, build_subscribe_request, MiningNotify};
 use crate::worker::Job;
-use crate::proxy::session::ProxyStats;
+use crate::proxy::session::{ProxyShare, ProxyStats};
 
 /// Upstream pool connection with failover support.
 pub struct UpstreamPool {
     primary: PoolConfig,
     backup: Option<PoolConfig>,
     current_config: Option<PoolConfig>,
+    use_backup: bool,
     job_tx: broadcast::Sender<Job>,
+    share_tx: mpsc::UnboundedSender<ProxyShare>,
+    share_rx: mpsc::UnboundedReceiver<ProxyShare>,
     extranonce: String,
     difficulty: u64,
-    #[allow(dead_code)]
     stats: Arc<ProxyStats>,
+    next_submit_id: u64,
 }
 
 impl UpstreamPool {
@@ -29,19 +33,28 @@ impl UpstreamPool {
         job_tx: broadcast::Sender<Job>,
         stats: Arc<ProxyStats>,
     ) -> Self {
+        let (share_tx, share_rx) = mpsc::unbounded_channel();
         Self {
             primary,
             backup,
             current_config: None,
+            use_backup: false,
             job_tx,
+            share_tx,
+            share_rx,
             extranonce: String::new(),
             difficulty: 1,
             stats,
+            next_submit_id: 100,
         }
     }
 
     pub fn job_tx(&self) -> broadcast::Sender<Job> {
         self.job_tx.clone()
+    }
+
+    pub fn share_tx(&self) -> mpsc::UnboundedSender<ProxyShare> {
+        self.share_tx.clone()
     }
 
     /// Run the upstream connection loop with exponential backoff reconnect.
@@ -58,7 +71,12 @@ impl UpstreamPool {
 
             match self.connect_and_mine(&config).await {
                 Ok(()) => tracing::info!("upstream connection ended"),
-                Err(e) => tracing::error!("upstream error: {e}"),
+                Err(e) => {
+                    tracing::error!("upstream error: {e}");
+                    if self.backup.is_some() {
+                        self.use_backup = !self.use_backup;
+                    }
+                }
             }
 
             let delay = backoff.next_delay();
@@ -68,12 +86,13 @@ impl UpstreamPool {
     }
 
     fn select_pool(&mut self) -> &PoolConfig {
-        let primary_available = || true; // could check health
-        if primary_available() {
-            self.current_config = Some(self.primary.clone());
-        } else if let Some(ref backup) = self.backup {
-            self.current_config = Some(backup.clone());
+        if self.use_backup {
+            if let Some(ref backup) = self.backup {
+                self.current_config = Some(backup.clone());
+                return self.current_config.as_ref().unwrap();
+            }
         }
+        self.current_config = Some(self.primary.clone());
         self.current_config.as_ref().unwrap_or(&self.primary)
     }
 
@@ -113,15 +132,38 @@ impl UpstreamPool {
             .map_err(|e| crate::error::Error::Stratum(format!("read: {e}")))?;
         tracing::info!("authorized on upstream");
 
-        // Message loop
+        // Message + downstream share forwarding loop
         loop {
             line.clear();
-            let n = reader.read_line(&mut line).await
-                .map_err(|e| crate::error::Error::Stratum(format!("read: {e}")))?;
-            if n == 0 {
-                return Err(crate::error::Error::Stratum("connection closed".into()));
+            tokio::select! {
+                res = reader.read_line(&mut line) => {
+                    let n = res.map_err(|e| crate::error::Error::Stratum(format!("read: {e}")))?;
+                    if n == 0 {
+                        return Err(crate::error::Error::Stratum("connection closed".into()));
+                    }
+                    self.handle_message(&line, &mut writer).await?;
+                }
+                Some(share) = self.share_rx.recv() => {
+                    let worker_user = if share.user.is_empty() { &config.user } else { &share.user };
+                    let mut req = build_submit_request(
+                        worker_user,
+                        &share.job_id,
+                        &self.extranonce,
+                        &share.nonce,
+                        &share.nonce,
+                    );
+                    req.id = serde_json::json!(self.next_submit_id);
+                    self.next_submit_id += 1;
+                    let payload = serde_json::to_string(&req)
+                        .map_err(|e| crate::error::Error::Stratum(format!("serialize submit: {e}")))?;
+                    writer.write_all(format!("{payload}\n").as_bytes()).await
+                        .map_err(|e| crate::error::Error::Stratum(format!("write submit: {e}")))?;
+                    tracing::info!(
+                        "proxy forwarded share: session={} user={} job={} nonce={}",
+                        share.session_id, worker_user, share.job_id, share.nonce
+                    );
+                }
             }
-            self.handle_message(&line, &mut writer).await?;
         }
     }
 
@@ -136,6 +178,15 @@ impl UpstreamPool {
         }
 
         if let Ok(val) = serde_json::from_str::<serde_json::Value>(line) {
+            if let Some(id) = val.get("id").and_then(|v| v.as_u64()) {
+                if id >= 100 {
+                    if val.get("result").and_then(|r| r.as_bool()) == Some(true) {
+                        self.stats.shares_accepted.fetch_add(1, Ordering::SeqCst);
+                    } else if val.get("error").map(|e| !e.is_null()).unwrap_or(false) {
+                        self.stats.shares_rejected.fetch_add(1, Ordering::SeqCst);
+                    }
+                }
+            }
             if let Some(method) = val.get("method").and_then(|m| m.as_str()) {
                 match method {
                     "mining.notify" => {

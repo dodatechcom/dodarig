@@ -37,7 +37,10 @@ pub async fn summary(
         "pool": pool_info,
         "version": env!("CARGO_PKG_VERSION"),
         "mode": config.randomx.mode,
-        "algorithm": "RandomX",
+        "algorithm": config.pool.as_ref().map(|p| p.algorithm.as_str()).unwrap_or(config.algorithm.as_str()),
+        "paused": stats.is_paused(),
+        "active_threads": stats.active_threads.load(Ordering::Relaxed),
+        "max_threads": stats.thread_count(),
     }))
 }
 
@@ -681,4 +684,117 @@ pub async fn profiles_save(
             Json(json!({"status": "error", "message": format!("failed to write config: {e}")})),
         ),
     }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ControlPayload {
+    pub paused: Option<bool>,
+    pub threads: Option<usize>,
+}
+
+/// Start/pause mining or dynamically adjust active CPU worker thread count.
+pub async fn control_miner(
+    State(state): State<ApiState>,
+    axum::Json(payload): axum::Json<ControlPayload>,
+) -> Json<serde_json::Value> {
+    if let Some(p) = payload.paused {
+        state.stats.set_paused(p);
+        tracing::info!("GUI control: miner {}", if p { "paused" } else { "resumed" });
+    }
+    let max_threads = state.stats.thread_count().max(1);
+    if let Some(t) = payload.threads {
+        let clamped = t.clamp(1, max_threads);
+        state.stats.active_threads.store(clamped, Ordering::Relaxed);
+        tracing::info!("GUI control: active_threads set to {clamped}/{max_threads}");
+    }
+    Json(json!({
+        "status": "ok",
+        "paused": state.stats.is_paused(),
+        "active_threads": state.stats.active_threads.load(Ordering::Relaxed),
+        "max_threads": max_threads,
+    }))
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct MarketFeed {
+    pub xmr_usd: f64,
+    pub rvn_usd: f64,
+    pub erg_usd: f64,
+    pub rtm_usd: f64,
+    pub vrsc_usd: f64,
+    pub xmr_difficulty: u64,
+    pub cached: bool,
+}
+
+/// Live USD price & Monero network difficulty feed (cached for 60s).
+pub async fn market_feed() -> Json<MarketFeed> {
+    use std::sync::{Mutex, OnceLock};
+    use std::time::{Duration, Instant};
+
+    static CACHE: OnceLock<Mutex<(Instant, MarketFeed)>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| {
+        Mutex::new((
+            Instant::now() - Duration::from_secs(120),
+            MarketFeed {
+                xmr_usd: 0.0,
+                rvn_usd: 0.0,
+                erg_usd: 0.0,
+                rtm_usd: 0.0,
+                vrsc_usd: 0.0,
+                xmr_difficulty: 0,
+                cached: false,
+            },
+        ))
+    });
+
+    {
+        let guard = cache.lock().unwrap();
+        if guard.0.elapsed() < Duration::from_secs(60) && guard.1.xmr_usd > 0.0 {
+            let mut out = guard.1.clone();
+            out.cached = true;
+            return Json(out);
+        }
+    }
+
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .unwrap_or_default();
+
+    let mut feed = MarketFeed {
+        xmr_usd: 0.0,
+        rvn_usd: 0.0,
+        erg_usd: 0.0,
+        rtm_usd: 0.0,
+        vrsc_usd: 0.0,
+        xmr_difficulty: 0,
+        cached: false,
+    };
+
+    if let Ok(resp) = client
+        .get("https://api.coingecko.com/api/v3/simple/price?ids=monero,ravencoin,ergo,raptoreum,verus-coin&vs_currencies=usd")
+        .send()
+        .await
+    {
+        if let Ok(v) = resp.json::<serde_json::Value>().await {
+            feed.xmr_usd = v["monero"]["usd"].as_f64().unwrap_or(0.0);
+            feed.rvn_usd = v["ravencoin"]["usd"].as_f64().unwrap_or(0.0);
+            feed.erg_usd = v["ergo"]["usd"].as_f64().unwrap_or(0.0);
+            feed.rtm_usd = v["raptoreum"]["usd"].as_f64().unwrap_or(0.0);
+            feed.vrsc_usd = v["verus-coin"]["usd"].as_f64().unwrap_or(0.0);
+        }
+    }
+
+    if let Ok(resp) = client
+        .get("https://xmrchain.net/api/networkinfo")
+        .send()
+        .await
+    {
+        if let Ok(v) = resp.json::<serde_json::Value>().await {
+            feed.xmr_difficulty = v["data"]["difficulty"].as_u64().unwrap_or(0);
+        }
+    }
+
+    *cache.lock().unwrap() = (Instant::now(), feed.clone());
+    Json(feed)
 }

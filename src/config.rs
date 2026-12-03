@@ -61,6 +61,30 @@ pub struct Cli {
     pub max_cpu_temp: Option<f32>,
 
     #[arg(long)]
+    pub auto_tune: bool,
+
+    #[arg(long)]
+    pub auto_elevate: bool,
+
+    #[arg(long)]
+    pub idle_only: bool,
+
+    #[arg(long)]
+    pub idle_cpu_threshold: Option<f32>,
+
+    #[arg(long)]
+    pub gaming_processes: Option<String>,
+
+    #[arg(long)]
+    pub schedule: Option<String>,
+
+    #[arg(long)]
+    pub install_service: bool,
+
+    #[arg(long)]
+    pub self_update: bool,
+
+    #[arg(long)]
     pub api_enabled: Option<bool>,
     #[arg(long)]
     pub api_address: Option<String>,
@@ -97,6 +121,8 @@ pub struct Cli {
     pub gpu: Option<bool>,
     #[arg(long)]
     pub gpu_threads: Option<usize>,
+    #[arg(long)]
+    pub gpu_algorithm: Option<String>,
     #[arg(long)]
     pub cuda: Option<bool>,
     #[arg(long)]
@@ -141,7 +167,19 @@ pub struct CpuConfig {
     pub pause_on_battery: bool,
     #[serde(default)]
     pub max_cpu_temp: Option<f32>,
+    #[serde(default)]
+    pub auto_tune: bool,
+    #[serde(default)]
+    pub idle_only: bool,
+    #[serde(default = "default_idle_threshold")]
+    pub idle_cpu_threshold: f32,
+    #[serde(default)]
+    pub gaming_processes: Vec<String>,
+    #[serde(default)]
+    pub schedule: Option<String>,
 }
+
+fn default_idle_threshold() -> f32 { 35.0 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct PoolPreset {
@@ -225,6 +263,8 @@ pub struct GpuConfig {
     pub devices: Vec<usize>,
     #[serde(default = "default_gpu_threads")]
     pub threads_per_device: usize,
+    #[serde(default)]
+    pub algorithm: Option<String>,
     #[serde(default = "default_false")]
     pub cuda: bool,
     #[serde(default = "default_false")]
@@ -294,6 +334,8 @@ impl Default for FleetConfig {
 pub struct Config {
     pub pool: Option<PoolConfig>,
     #[serde(default)]
+    pub backup_pools: Vec<PoolConfig>,
+    #[serde(default)]
     pub default_profile: Option<String>,
     #[serde(default)]
     pub profiles: HashMap<String, PoolConfig>,
@@ -344,6 +386,7 @@ impl Config {
         } else {
             Config {
                 pool: None,
+                backup_pools: Vec::new(),
                 default_profile: None,
                 profiles: HashMap::new(),
                 active_profile: None,
@@ -472,6 +515,28 @@ impl Config {
         }
         if let Some(threads) = cli.gpu_threads {
             config.gpu.threads_per_device = threads;
+        }
+        if let Some(ref gpu_algo) = cli.gpu_algorithm {
+            config.gpu.algorithm = Some(gpu_algo.clone());
+        }
+        if cli.auto_tune {
+            config.cpu.auto_tune = true;
+        }
+        if cli.idle_only {
+            config.cpu.idle_only = true;
+        }
+        if let Some(thresh) = cli.idle_cpu_threshold {
+            config.cpu.idle_cpu_threshold = thresh;
+        }
+        if let Some(ref procs) = cli.gaming_processes {
+            config.cpu.gaming_processes = procs
+                .split(',')
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
+        }
+        if let Some(ref sched) = cli.schedule {
+            config.cpu.schedule = Some(sched.clone());
         }
         if let Some(cuda) = cli.cuda {
             config.gpu.cuda = cuda;
@@ -714,6 +779,7 @@ url = "http://10.0.0.1:8080"
     fn create_minimal() -> Config {
         Config {
             pool: None,
+            backup_pools: Vec::new(),
             default_profile: None,
             profiles: HashMap::new(),
             active_profile: None,
@@ -777,6 +843,11 @@ impl Default for CpuConfig {
             r#yield: true,
             pause_on_battery: false,
             max_cpu_temp: None,
+            auto_tune: false,
+            idle_only: false,
+            idle_cpu_threshold: 35.0,
+            gaming_processes: Vec::new(),
+            schedule: None,
         }
     }
 }
@@ -835,6 +906,7 @@ impl Default for GpuConfig {
             enabled: false,
             devices: Vec::new(),
             threads_per_device: 2,
+            algorithm: None,
             cuda: false,
             opencl: false,
         }

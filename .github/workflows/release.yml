@@ -1,0 +1,93 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install build dependencies
+        run: sudo apt-get update && sudo apt-get install -y cmake build-essential
+      - name: Run tests
+        run: cargo test
+      - name: Build release
+        run: cargo build --release
+      - name: Package Linux archive
+        run: |
+          mkdir -p dist
+          cp target/release/dodarig dist/
+          tar -czf dodarig-${{ github.ref_name }}-linux-x86_64.tar.gz -C dist dodarig
+          sha256sum dodarig-${{ github.ref_name }}-linux-x86_64.tar.gz > SHA256SUMS-linux.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-release
+          path: |
+            dodarig-*.tar.gz
+            SHA256SUMS-linux.txt
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-gnu
+      - name: Run tests
+        run: cargo test --target x86_64-pc-windows-gnu
+      - name: Build release
+        run: cargo build --release --target x86_64-pc-windows-gnu
+      - name: Package Windows archive
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item target/x86_64-pc-windows-gnu/release/dodarig.exe dist/
+          $zip = "dodarig-${{ github.ref_name }}-windows-x86_64.zip"
+          Compress-Archive -Path dist/dodarig.exe -DestinationPath $zip -Force
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  $zip" | Out-File -Encoding ascii SHA256SUMS-windows.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: |
+            dodarig-*.zip
+            SHA256SUMS-windows.txt
+
+  publish-release:
+    needs: [build-linux, build-windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: Generate SHA256SUMS.txt and latest.json
+        run: |
+          cat SHA256SUMS-linux.txt SHA256SUMS-windows.txt > SHA256SUMS.txt
+          LINUX_SHA=$(awk '{print $1}' SHA256SUMS-linux.txt)
+          WIN_SHA=$(awk '{print $1}' SHA256SUMS-windows.txt)
+          TAG="${{ github.ref_name }}"
+          cat > latest.json <<EOF
+          {
+            "version": "${TAG#v}",
+            "linux_url": "https://download.dodatech.com/dodarig/dodarig-${TAG}-linux-x86_64.tar.gz",
+            "linux_sha256": "${LINUX_SHA}",
+            "windows_url": "https://download.dodatech.com/dodarig/dodarig-${TAG}-windows-x86_64.zip",
+            "windows_sha256": "${WIN_SHA}"
+          }
+          EOF
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dodarig-*.tar.gz
+            dodarig-*.zip
+            SHA256SUMS.txt
+            latest.json

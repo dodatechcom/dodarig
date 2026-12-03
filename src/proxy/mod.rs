@@ -51,6 +51,7 @@ pub async fn run(
     );
 
     let job_tx = upstream_pool.job_tx();
+    let upstream_share_tx = upstream_pool.share_tx();
     let stats = proxy_state.stats.clone();
 
     // Spawn upstream connection
@@ -69,10 +70,7 @@ pub async fn run(
     tokio::spawn(async move {
         while let Some(share) = share_rx.recv().await {
             stats_clone2.shares_submitted.fetch_add(1, Ordering::SeqCst);
-            tracing::debug!(
-                "proxy share: session={} job={} nonce={}",
-                share.session_id, share.job_id, share.nonce
-            );
+            let _ = upstream_share_tx.send(share);
         }
     });
 

@@ -9,6 +9,7 @@ pub mod hugepages;
 pub mod miner;
 pub mod proxy;
 pub mod randomx;
+pub mod service;
 pub mod stratum;
 pub mod telemetry;
 pub mod topology;
