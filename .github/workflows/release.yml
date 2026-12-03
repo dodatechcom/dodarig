@@ -51,8 +51,12 @@ jobs:
         with:
           targets: x86_64-pc-windows-gnu
       - name: Run tests
+        env:
+          RUSTFLAGS: "-l stdc++"
         run: cargo test --target x86_64-pc-windows-gnu
       - name: Build release
+        env:
+          RUSTFLAGS: "-l stdc++"
         run: cargo build --release --target x86_64-pc-windows-gnu
       - name: Package Windows archive
         shell: pwsh
